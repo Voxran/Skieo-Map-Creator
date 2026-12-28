@@ -496,17 +496,49 @@ function showOsm(r) {
   $('osmInfo').innerHTML = '<div class="stats">' + [['Lifts', s.lifts], ['Trails', s.trails],
     ['Green / blue', `${d.Beginner || 0} / ${d.Intermediate || 0}`], ['Black / 2×', `${d.Expert || 0} / ${d.Pro || 0}`]]
     .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('') + '</div>' +
-    (s.lift_list.length ? '<details><summary>The lifts in the game (untick to leave one out)</summary><div class="osm-list">' +
+    (s.lift_list.length ? '<details><summary>The lifts in the game (untick to leave one out)</summary><div class="osm-tools"><label>Sort by <select id="liftSort"><option value="name">name</option>' +
+      '<option value="game">lift type</option></select></label></div><div class="osm-types" id="liftTypes"></div>' +
+      '<div class="osm-list">' +
       s.lift_list.map((l) => `<label><input type="checkbox" data-id="${l.id}"${S.osmSkip.has(l.id) ? '' : ' checked'}><b>${esc(l.name)}</b>` +
         `<span>${esc(l.real)} → ${esc(l.game)} · $${l.upkeep.toLocaleString('en-US')}/day</span></label>`).join('') +
       '</div></details><div class="meta" id="osmCost"></div>' : '') +
     (skipped.length ? `<div class="meta">Left out: ${skipped.map(([k, v]) => `${esc(k)} (${v})`).join(', ')}.</div>` : '') +
     (s.notes || []).map((n) => `<div class="meta">${esc(n)}</div>`).join('');
-  $('osmInfo').querySelectorAll('.osm-list input').forEach((c) => {
-    c.onchange = () => { if (c.checked) S.osmSkip.delete(+c.dataset.id); else S.osmSkip.add(+c.dataset.id); osmCost(); };
-  });
+  if (s.lift_list.length) liftTools(s.lift_list);
   osmCost();
   $('osmInfo').classList.remove('hidden');
+}
+// the lift list's sort choice and one box per lift type (the game's lift): a type's box ticks or unticks all its lifts
+function liftTools(lifts) {
+  const list = $('osmInfo').querySelector('.osm-list');
+  const rows = new Map(lifts.map((l) => [l.id, list.querySelector(`input[data-id="${l.id}"]`)]));
+  const types = [...new Set(lifts.map((l) => l.game))].sort((a, b) => a.localeCompare(b));
+  $('liftTypes').innerHTML = types.map((t) =>
+    `<label><input type="checkbox">${esc(t)} (${lifts.filter((l) => l.game === t).length})</label>`).join('');
+  const boxes = [...$('liftTypes').querySelectorAll('input')];
+  const sync = () => types.forEach((t, i) => {             // a type with only some of its lifts ticked shows a dash
+    const of = lifts.filter((l) => l.game === t), on = of.filter((l) => !S.osmSkip.has(l.id)).length;
+    boxes[i].checked = on === of.length;
+    boxes[i].indeterminate = on > 0 && on < of.length;
+  });
+  const keep = (id, on) => { if (on) S.osmSkip.delete(id); else S.osmSkip.add(id); };
+  rows.forEach((c, id) => { c.onchange = () => { keep(id, c.checked); sync(); osmCost(); }; });
+  boxes.forEach((b, i) => {
+    b.onchange = () => {
+      lifts.filter((l) => l.game === types[i]).forEach((l) => { rows.get(l.id).checked = b.checked; keep(l.id, b.checked); });
+      sync();
+      osmCost();
+    };
+  });
+  const sort = () => {                                     // lifts arrive by name; by type, by name within a type
+    const order = [...lifts];
+    if (S.liftSort === 'game') order.sort((a, b) => a.game.localeCompare(b.game));
+    order.forEach((l) => list.appendChild(rows.get(l.id).parentElement));
+  };
+  $('liftSort').value = S.liftSort || 'name';
+  $('liftSort').onchange = () => { S.liftSort = $('liftSort').value; sort(); };
+  sort();
+  sync();
 }
 // lifts cost upkeep every day they are open (9:00-16:00, as the game opens new lifts); a real resort's lifts cost far
 // more than a new game earns at first

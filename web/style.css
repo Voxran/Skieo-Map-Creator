@@ -343,6 +343,10 @@ footer { padding: 8px 16px 10px; font-size: 11.5px; color: var(--ink-faint); bor
 .osm-only { display: flex; gap: 16px; margin: 2px 0 4px; }
 .osm-only.hidden { display: none; }
 .osm-only label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.osm-tools { margin-top: 6px; font-size: 12.5px; }
+.osm-types { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; }
+.osm-types label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+.osm-types input { margin: 0; }
 .osm-list { max-height: 230px; overflow-y: auto; margin-top: 6px; font-size: 12.5px; color: var(--ink); }
 .osm-list label { display: flex; align-items: baseline; gap: 7px; padding: 3px 0; border-bottom: 1px solid var(--paper-line); cursor: pointer; }
 .osm-list input { flex: none; margin: 0; position: relative; top: 2px; }
