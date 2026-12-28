@@ -460,7 +460,9 @@ async function startOsm() {
   if (!r.ok) { $('osm').checked = false; return errorBox(r.error); }
   startJob(r);
 }
+const osmOnly = () => $('osmLifts').checked ? 'lifts' : $('osmTracks').checked ? 'trails' : null;
 function clearOsm() {
+  $('osmOnly').classList.toggle('hidden', !$('osm').checked);
   S.osm = S.osmSkip = null;
   if (osmLayer) { map.removeLayer(osmLayer); osmLayer = null; }
   $('osmInfo').classList.add('hidden');
@@ -469,7 +471,9 @@ function clearOsm() {
 function showOsm(r) {
   if (!$('osm').checked || !S.preview) return;           // switched off, or the area changed, while it loaded
   S.osm = r;
-  osmLayer = L.layerGroup(r.lines.map((x) => {
+  if (osmLayer) map.removeLayer(osmLayer);
+  const only = osmOnly();
+  osmLayer = L.layerGroup(r.lines.filter((x) => !only || (only === 'lifts') === (x.kind === 'lift')).map((x) => {
     if (x.kind === 'lift') {
       return L.polyline(x.pts, { color: '#c0392b', weight: 3, dashArray: '7 4' })
         .bindTooltip(`${esc(x.name)}<br>${esc(x.game)}`, { sticky: true });
@@ -483,14 +487,17 @@ function showOsm(r) {
     return (x.kind === 'bowl' ? L.polygon(x.pts, { ...st, fillOpacity: 0.12 }) : L.polyline(x.pts, st))
       .bindTooltip(esc(x.name), { sticky: true });
   })).addTo(map);
-  const s = r.summary, d = s.difficulties || {};
+  let s = r.summary;
+  if (only === 'lifts') s = { ...s, trails: 0, difficulties: {} };
+  if (only === 'trails') s = { ...s, lifts: 0, lift_list: [] };
+  const d = s.difficulties || {};
   const skipped = Object.entries(s.skipped || {});
-  S.osmSkip = new Set();
+  S.osmSkip = S.osmSkip || new Set();   // kept when a "only" box redraws the list
   $('osmInfo').innerHTML = '<div class="stats">' + [['Lifts', s.lifts], ['Trails', s.trails],
     ['Green / blue', `${d.Beginner || 0} / ${d.Intermediate || 0}`], ['Black / 2×', `${d.Expert || 0} / ${d.Pro || 0}`]]
     .map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('') + '</div>' +
     (s.lift_list.length ? '<details><summary>The lifts in the game (untick to leave one out)</summary><div class="osm-list">' +
-      s.lift_list.map((l) => `<label><input type="checkbox" data-id="${l.id}" checked><b>${esc(l.name)}</b>` +
+      s.lift_list.map((l) => `<label><input type="checkbox" data-id="${l.id}"${S.osmSkip.has(l.id) ? '' : ' checked'}><b>${esc(l.name)}</b>` +
         `<span>${esc(l.real)} → ${esc(l.game)} · $${l.upkeep.toLocaleString('en-US')}/day</span></label>`).join('') +
       '</div></details><div class="meta" id="osmCost"></div>' : '') +
     (skipped.length ? `<div class="meta">Left out: ${skipped.map(([k, v]) => `${esc(k)} (${v})`).join(', ')}.</div>` : '') +
@@ -512,7 +519,14 @@ function osmCost() {
     'starts with $165,000: to run a big resort from day one, turn on the Infinite money cheat in Advanced Options when ' +
     'you start it (cheats turn off achievements), or leave lifts out here and build them in the game as you grow.';
 }
+['osmLifts', 'osmTracks'].forEach((id) => {
+  $(id).onchange = () => {
+    if ($(id).checked) $(id === 'osmLifts' ? 'osmTracks' : 'osmLifts').checked = false;   // one or neither
+    if (S.osm) showOsm(S.osm);
+  };
+});
 $('osm').onchange = () => {
+  $('osmOnly').classList.toggle('hidden', !$('osm').checked);
   if (!$('osm').checked) return clearOsm();
   if (S.preview) startOsm();
 };
@@ -702,7 +716,7 @@ $('createBtn').onclick = async () => {
     treeline_m: +$('treeline').value, snow: +$('snow').value, valley_m: +$('valley').value, max_trees: +$('trees').value,
     experimental: $('expTrees').checked, tree_slope: +$('slope').value, treeline_fade: +$('fade').value,
     base: S.preview.base,             // flattest low ground, picked when the terrain loaded (with real lifts: their base)
-    osm: $('osm').checked && !!S.osm, osm_skip: S.osmSkip ? [...S.osmSkip] : [],
+    osm: $('osm').checked && !!S.osm, osm_skip: S.osmSkip ? [...S.osmSkip] : [], osm_only: osmOnly(),
   });
   if (!r.ok) return errorBox(r.error);
   $('doneBox').classList.add('hidden');

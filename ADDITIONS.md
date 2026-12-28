@@ -47,6 +47,11 @@ ground that skis back to one base camp.
   stay as they are.
 - It uses the same colors and opacity as the slope layer on the map.
 
+## Lifts only or tracks only
+Under **Real trails and lifts**, tick **Add lifts only** or **Add tracks only** to build in just that part (neither: both).
+Unlike the tools above, this changes the map that is built, and it edits the original `resort.py`, `api.py`,
+`builder.py`, `app.js`, `index.html` and `style.css`.
+
 ## Changes to the original code
 Everything is in new files. The original files gain six lines, all of them hooks that load the new files:
 

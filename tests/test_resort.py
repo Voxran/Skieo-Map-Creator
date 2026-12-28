@@ -81,6 +81,10 @@ assert p0['Y'] < p_end['Y'] and p0['Z'] > p_end['Z'], 'the trail is joined into 
 assert abs(trail['length_cm'] / 100 - 2200) < 30, trail['length_cm']
 assert all(abs(a[2]['X'] - b[0]['X']) < 1e-6 for a, b in zip(trail['curves'], trail['curves'][1:])), 'curves chain'
 assert resort.plan(osm, terrain, skip={100})['lifts'] == []
+# lifts only / trails only: the kept part is laid out as with both
+a, b = resort.plan(osm, terrain, only='lifts'), resort.plan(osm, terrain, only='trails')
+assert [l['osm'] for l in a['lifts']] == [100] and a['trails'] == [] and len(a['hubs']) == 2
+assert b['lifts'] == [] and b['hubs'] == [] and [t['name'] for t in b['trails']] == ['Long Run']
 
 # ---- surface lifts on the same slope: a T-bar's towers like a chair's (every 50 m at most), none on a rope tow or a
 # carpet; a 30 m carpet is built (the game's shortest is 15 m), a 10 m one left out; in the starting save each lift is
@@ -101,6 +105,8 @@ assert resort.upkeep(sl['SurfaceRopeTow']) == 5           # 30 x 0.6 (the game's
 from skieo_creator import startsave  # noqa: E402
 from skieo_creator.engine import gvas_tree as GT  # noqa: E402
 gv = startsave.build(fr, 1, G // 2, G // 2, int(H[G // 2, G // 2]), builder.Names('test_check_000'), 1000.0)
+for part in (dict(pls, trails=[]), dict(pls, lifts=[], hubs=[])):     # a save with one part only builds
+    resort.add_to_save(b'\0\0' + struct.pack('<i', len(gv)) + gv, part, terrain)
 out = resort.add_to_save(b'\0\0' + struct.pack('<i', len(gv)) + gv, pls, terrain)
 saved = GT.get(GT.parse(out[6:6 + struct.unpack_from('<i', out, 2)[0]])[1], 'Lifts').value
 assert len(saved) == 3

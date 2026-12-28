@@ -569,13 +569,16 @@ class Api:
         if params.get('osm') and not osm:
             raise UserError('The real trails and lifts are not loaded yet. Switch the option off and on again.')
         osm_skip = sorted({int(i) for i in params.get('osm_skip') or ()})       # lifts the player left out
+        osm_only = params.get('osm_only') if osm and params.get('osm_only') in ('lifts', 'trails') else None
         size_m = pv['size_km'] * 1000.0
         sp, half = size_m / (builder.G - 1), size_m / 2
         base = params['base']
         if osm:                            # the ticket office at the real resort's main base, among the lifts kept
             terrain = self._osm_terrain(pv)
-            base = resort.suggest_base(resort.plan(json.loads(osm), terrain, skip=osm_skip), terrain,
-                                       margin_m=(BASE_MARGIN + 2) * sp) or base
+            pl = resort.plan(json.loads(osm), terrain, skip=osm_skip, only=osm_only)
+            if osm_only and not pl[osm_only]:
+                raise UserError('There are no real %s to add in this square.' % ('lifts' if osm_only == 'lifts' else 'tracks'))
+            base = resort.suggest_base(pl, terrain, margin_m=(BASE_MARGIN + 2) * sp) or base
         g = geo.LocalGrid(pv['lat'], pv['lon'])
         bx, by = g.to_xy(float(base[0]), float(base[1]))
         col, row = (float(bx) + half) / sp, (half - float(by)) / sp
@@ -594,7 +597,7 @@ class Api:
                     acres=int(np.clip(int(params.get('acres') or 0) or self._acres(size_m), 10, 50000)),
                     base_rc=[row, col], base_latlon=[float(base[0]), float(base[1])],
                     source=pv['src'], seed=secrets.randbelow(2 ** 31 - 1) + 1, tg=secrets.randbelow(2 ** 31 - 2) + 1,
-                    game=st, osm=osm, osm_skip=osm_skip)
+                    game=st, osm=osm, osm_skip=osm_skip, osm_only=osm_only)
 
     @staticmethod
     def _acres(size_m):
@@ -610,7 +613,7 @@ class Api:
         spec['slug'] = slug
         if p['osm']:                       # kept with the map, so a rebuild makes the same trails and lifts
             paths.atomic_write(paths.MAPS / slug / 'osm.json', p['osm'])
-            spec.update(osm=True, osm_skip=p['osm_skip'])
+            spec.update(osm=True, osm_skip=p['osm_skip'], osm_only=p['osm_only'])
         d = self._preview['dem'] if self._preview else None
         if d is None:
             d, _ = dem.load(p['lat'], p['lon'], p['size_m'], job.cancel, lambda f, t: job.progress(0.05 + 0.1 * f, t), prefer=p['source'])

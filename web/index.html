@@ -83,6 +83,10 @@
             <div class="meta hidden" id="nameHint">Names can use letters A–Z, numbers, spaces and - ' . &amp; ( ) — accents are turned into plain letters.</div>
             <div class="row-label osm-row" id="osmRow"><label for="osm">Real trails and lifts</label>
               <label class="switch" title="Build the resort's real lifts and named trails in, from OpenStreetMap"><input type="checkbox" id="osm"><span class="knob"></span></label></div>
+            <div id="osmOnly" class="osm-only hidden">
+              <label><input type="checkbox" id="osmLifts" value="lifts">Add lifts only</label>
+              <label><input type="checkbox" id="osmTracks" value="trails">Add tracks only</label>
+            </div>
             <div class="meta">Builds the real ski area into the map from OpenStreetMap: every lift as the closest lift in the game and every trail with its name and rating, so a new game starts with them. Glades (skiing through the trees) are left out: the game doesn't have them yet.</div>
             <div id="osmInfo" class="hidden"></div>
             <label class="field">Biome<select id="biome"></select></label>

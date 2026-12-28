@@ -361,11 +361,12 @@ def upkeep(l):
     return int(op * (OPEN_HOURS[1] - OPEN_HOURS[0]) / 24.0 + 0.5)
 
 
-def plan(osm, terrain, skip=(), canopy=None):
+def plan(osm, terrain, skip=(), canopy=None, only=None):
     """OSM data -> dict(lifts, trails, hubs, skipped, glades, notes, tree_check): positions in corner metres / world
     cm, ready for the save. skip: OSM ids of lifts to leave out (the player's choice). canopy: lat, lon -> tree heights
     (m), to find the glades OSM doesn't mark (canopy.heights); without it (tree_check None) or when it fails
-    (tree_check False, with a note) only the marked ones are left out"""
+    (tree_check False, with a note) only the marked ones are left out. only: 'lifts' or 'trails' keeps just those
+    (None: both)"""
     nodes, ways, rels = read(osm)
     europe = -25.0 <= terrain.grid.lon0 <= 45.0 and terrain.grid.lat0 >= 34.0
     skipped = Counter()
@@ -523,6 +524,10 @@ def plan(osm, terrain, skip=(), canopy=None):
         if not tr['name']:
             k[tr['difficulty']] += 1
             tr['name'] = '%s %d' % (RUN_NAME[tr['difficulty']], k[tr['difficulty']])
+    if only == 'lifts':                # filtered at the end: each part is laid out the same as with both
+        trails = []
+    elif only == 'trails':
+        lifts, hubs = [], []
     return dict(lifts=lifts, trails=trails, hubs=hubs, skipped=dict(skipped), glades=glades, notes=notes,
                 tree_check=tree_check)
 
@@ -1238,7 +1243,8 @@ def add_to_save(is_bytes, pl, terrain):
         lifts.append(e)
     lt = G.clone(T['Lifts'])
     lt.value = lifts
-    tags.insert(next(i for i, t in enumerate(tags) if t.name == 'Buildings') + 1, lt)
+    if lifts:
+        tags.insert(next(i for i, t in enumerate(tags) if t.name == 'Buildings') + 1, lt)
 
     # trails: TrailMapData.RegisteredTrails (first field; the starting save has none), CurrentTrailId = last id used
     tmd = G.get(tags, 'TrailMapData').value
@@ -1246,7 +1252,8 @@ def add_to_save(is_bytes, pl, terrain):
         raise ResortError('the starting save already has trails')
     reg = G.clone(T['RegisteredTrails'])
     reg.value = []
-    tmd.insert(0, reg)
+    if pl['trails']:
+        tmd.insert(0, reg)
     cur = G.get(tmd, 'CurrentTrailId')
     tproto = T['RegisteredTrails'].value[0][1]
     zero = {'X': 0.0, 'Y': 0.0, 'Z': 0.0}

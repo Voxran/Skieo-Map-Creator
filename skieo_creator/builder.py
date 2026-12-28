@@ -558,7 +558,7 @@ def _build(spec, dem, game, out_dir, cancel, progress):
         except (OSError, ValueError):
             raise BuildError('This map\'s trail and lift data is missing. Create the map again.')
         terrain = resort.Terrain(H, fr, spec['lat'], spec['lon'], spec['size_m'])
-        pl = resort.plan(osm, terrain, skip=spec.get('osm_skip', ()), canopy=lambda la, lo: canopy.heights(
+        pl = resort.plan(osm, terrain, skip=spec.get('osm_skip', ()), only=spec.get('osm_only'), canopy=lambda la, lo: canopy.heights(
             la, lo, cancel, lambda f, t: progress(0.01, t)))      # the same blocks the preview read: cached
         for n in pl['notes']:
             log.warning('%s', n)
