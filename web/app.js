@@ -760,7 +760,8 @@ function showDone(m) {
   $('doneTitle').textContent = m.name;
   $('doneText').textContent = `Start Ski-E-O, choose New Resort and pick ${m.name} on the map list ` +
     `(with the ${m.biome_label} maps).` + (m.stats && m.stats.trees != null ? ` ${m.stats.trees.toLocaleString('en-US')} trees planted.` : '') +
-    (m.stats && m.stats.lifts ? ` ${m.stats.lifts} lifts and ${m.stats.trails} trails are built in.` : '');
+    (m.stats && m.stats.lifts ? ` ${m.stats.lifts} lifts and ${m.stats.trails} trails are built in.` : '') +
+    (m.stats && m.stats.glaciers ? ` ${m.stats.glaciers.toLocaleString('en-US', { maximumFractionDigits: 1 })} km\u00b2 of glaciers.` : '');
   $('doneBox').classList.remove('hidden');
   $('doneBox').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
@@ -836,7 +837,7 @@ function renderMaps() {
     const badge = (m.outdated ? '<span class="badge stale" title="Made for the game before its December 2026 update, '
         + 'which crashes on it: it is left out of the game\'s map list until you rebuild it">Rebuild needed</span>'
       : m.broken && m.installed ? '<span class="badge stale" title="Ski-E-O or the Map Creator was updated since this map '
-        + 'was built: its ground can turn dark grey, without snow, until you click Rebuild">Rebuild needed</span>'
+        + 'was built: the game can crash on it, or show its ground dark grey, until you click Rebuild">Rebuild needed</span>'
       : m.pending ? (S.game && S.game.running && !(S.refreshes >= 3)     // (no automatic install after a cancel)
         ? '<span class="badge" title="Rebuilt while Ski-E-O was running: the game still has the old build">'
           + 'Installs when you close Ski-E-O</span>'

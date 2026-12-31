@@ -20,7 +20,7 @@ import threading
 import zipfile
 from pathlib import Path
 
-from . import gamedata, paths, system
+from . import gamedata, geo, paths, system
 from .engine import legacy_header as lh
 from .engine import levelentry as le
 
@@ -249,9 +249,15 @@ def tree_mod_on(folder):
 def _one_at_a_time(fn):
     """a job's install and the status check's map list rebuild (api) run in their own threads: one change to
     ~mods and its state at a time, each reading the state the one before it left"""
-    def wrapper(*a, **kw):
+    def wrapper(self, *a, **kw):
         with _CHANGING:
-            return fn(*a, **kw)
+            try:
+                return fn(self, *a, **kw)
+            except PermissionError as e:
+                raise InstallError('Windows doesn\'t let the Map Creator change %s in the game\'s mods folder (%s). Close '
+                                   'Ski-E-O and any mod manager, then try again. If it keeps happening, start the Map '
+                                   'Creator once as administrator.' % (Path(e.filename2 or e.filename or '').name or 'a file',
+                                                                       self.mods)) from e
     wrapper.__name__ = fn.__name__
     return wrapper
 
@@ -276,7 +282,7 @@ class Game:
         self.mods.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix('.tmp')
         tmp.write_text(json.dumps(st, indent=1), encoding='utf-8')
-        os.replace(tmp, self.state_file)
+        paths.retry(os.replace, tmp, self.state_file)
 
     def installed(self):
         return self.state()['maps']
@@ -336,7 +342,7 @@ class Game:
                         shutil.copyfileobj(src, dst, 1 << 20)
             self.only_a_map(m, stage)
             for f in m['files']:
-                os.replace(stage / f, self.mods / f)
+                paths.retry(os.replace, stage / f, self.mods / f)
         finally:
             paths.remove_tree(stage)
         for f in set(m['files']) | set(old['files'] if old else ()):
@@ -403,8 +409,12 @@ class Game:
         work = Path(tempfile.mkdtemp(prefix='.skimap_', dir=system.work_root(self.folder)))
         try:
             ua, ue, so = extract_registry(self.paks, work)
-            for m in maps:
-                ua, ue = apply_entry(ua, ue, custom_entry(m['entry']))
+            try:
+                for m in maps:
+                    ua, ue = apply_entry(ua, ue, custom_entry(m['entry']))
+            except le.LayoutError as e:
+                raise InstallError('A game update changed Ski-E-O\'s map list (%s). Your maps are kept: check for an update '
+                                   'of the Map Creator.' % e)
             legacy = work / 'legacy'
             d = legacy / 'SkiResortSimulator' / 'Content' / 'Data'
             d.mkdir(parents=True)
@@ -421,7 +431,7 @@ class Game:
             for f in reg:
                 shutil.copyfile(out / f.name, str(f) + '.part')
             for f in reg:
-                os.replace(str(f) + '.part', f)
+                paths.retry(os.replace, str(f) + '.part', f)
         finally:
             paths.remove_tree(work)
 
@@ -590,15 +600,24 @@ def import_index(ua, object_name):
 def custom_entry(spec):
     """What every custom map's entry is, also ones packaged by older versions:
     - real size only: no Diorama variant (Map size in Advanced options), which would be the copied entry's -- another
-      resort's tabletop map;
+      resort's tabletop map (DioramaVariantMap: its field until the game's CL10564);
     - never a tutorial map (bIsTutorialMap, set up to 1.7.4, from the demo days): New Game takes the first tutorial
       map of the list as THE tutorial map, so in a region without one of the game's own (Canadian Rockies, Scandes ...)
       a custom map became it, offered the tutorial on every start, and its "Skip Tutorial" starts that map without its
       starting save: no real lifts and trails."""
-    keep = [i for i in spec['set'] if i[0] not in ('DioramaVariantMap', 'DioramaTutorialInitialSave', 'bIsTutorialMap')]
-    return dict(spec, add_names=spec['add_names'] + ['None'],
-                set=keep + [['DioramaVariantMap', 'ref', 'None', 'None'], ['DioramaTutorialInitialSave', 'remove'],
-                            ['bIsTutorialMap', 'remove']])
+    off = ('DioramaMapPath', 'DioramaShrinkFactor', 'DioramaObstacles', 'bDioramaHasGlaciers', 'DioramaTutorialInitialSave',
+           'bIsTutorialMap')
+    keep = [i for i in spec['set'] if i[0] not in off + ('DioramaVariantMap',)]
+    return dict(spec, set=keep + [[f, 'remove'] for f in off])
+
+
+def difficulty(ue, ent):
+    """the New Game map's difficulty rating for the entry ent: that of the nearest of the game's own resorts (it rates
+    them by terrain and snowfall; theirs are the entries named by its string table)"""
+    at = [struct.unpack('<f', ent[k])[0] for k in ('Latitude', 'Longitude')]
+    own = [e for _, e, _ in all_entries(ue) if e['DisplayName'][4] == 11 and 'Latitude' in e and 'Longitude' in e]
+    near = min(own, key=lambda e: geo.haversine_km(*at, *(struct.unpack('<f', e[k])[0] for k in ('Latitude', 'Longitude'))))
+    return near.get('Difficulty', b'\0')
 
 
 def apply_entry(ua, ue, spec):
@@ -652,6 +671,7 @@ def apply_entry(ua, ue, spec):
         else:
             raise InstallError('Unknown entry field kind %r' % kind)
     if 'append' in spec:
+        ent['Difficulty'] = difficulty(ue, ent)
         same = [end for _, other, end in all_entries(ue) if other.get('BiomeSettings') == ent.get('BiomeSettings')]
         at = same[-1] if same else len(ue) - 4
         count = struct.unpack_from('<i', ue, 2)[0]

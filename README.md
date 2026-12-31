@@ -41,6 +41,8 @@ Fan-made; not affiliated with or endorsed by the developers of Ski-E-O!.
   still looks full. **Experimental mode** allows more, up to the game's full density, at a cost in frame rate (the
   game shows those trees with the **Oof's Tree Limit** mod turned on in Z's Mod Manager).
 - **Snow like the game's own maps.** The game makes it on every map and builds it up through the winter.
+- **Real glaciers.** Where there are glaciers, the map has them too (from OpenStreetMap), as permanent ice like on the
+  game's own maps. New Game's Advanced options can switch them off.
 - **3D preview.** Look the terrain over in 3D before you build it.
 - **Installs itself.** The map shows up on the game's world map in its real region, with its real elevations and
   climate. **My Maps** reinstalls, removes or rebuilds your maps with the latest fixes.
@@ -135,13 +137,13 @@ sources change later; to get a finer model for a map made before, create it agai
 - **The game crashes when it loads a custom map** (since its December 2026 update, CL9596). The map was made with a
   Map Creator before 1.12. My Maps marks such maps **Rebuild needed** and keeps them out of the game's map list:
   rebuild them.
-- **A custom map's ground is dark grey, without snow, after a game update.** Some game updates (three in December
-  2026) recompile the game's shaders, and the ground of a map built with a Map Creator before 1.13.1 (on macOS: with
-  any) can't load its material any more. Open the Map Creator once with the game closed: it rebuilds your installed
-  maps by itself (each takes about as long as when you made it). On Windows, maps built since 1.13.1 bring their own
-  copy of the shaders and keep their ground and snow through such updates. Only the game's ground overlays (contour
-  lines, wind exposure and so on) don't show on them then, until you open the Map Creator with the game closed: it
-  rebuilds them by itself as well. Maps that aren't installed are rebuilt when you install them.
+- **The game crashes ("Fatal error") on a map built with Map Creator 1.13.1** (since the game's December 30 update,
+  CL10564). Get the latest Map Creator and open it once with the game closed: it rebuilds your installed maps by itself
+  (each takes about as long as when you made it). Your resorts on them stay as they are.
+- **A custom map's ground is dark grey, without snow, after a game update.** Some game updates (four in December
+  2026) recompile the game's shaders, and the ground of the maps built before can't load its material any more. Open the
+  Map Creator once with the game closed: it rebuilds your installed maps by itself. Maps that aren't installed are
+  rebuilt when you install them.
 - **Your antivirus program calls the Map Creator a trojan.** The exe isn't signed and packs Python and its libraries
   into one file, as some malware does, so antivirus programs sometimes take it for some. Don't turn yours off: get the
   exe from this page's releases only, [check it](#verify-a-download), and open an
@@ -201,7 +203,8 @@ built or uploaded by hand. Three ways to check one:
 
 What the app connects to: GitHub at each start (this repository's latest release, for updates), map tiles
 (OpenStreetMap, OpenTopoMap, Esri World Imagery), place search (Photon, Nominatim), elevation data (USGS 3DEP, AWS
-Terrain Tiles, Mapterhorn and, for the square you load, the national servers in [Elevation data](#elevation-data))
+Terrain Tiles, Mapterhorn and, for the square you load, the national servers in [Elevation data](#elevation-data)),
+the OpenStreetMap glaciers of a map that reaches above the treeline (Overpass API)
 and, with **Real trails and lifts** on, the OpenStreetMap ski data (Overpass API) and tree canopy
 heights (Meta / WRI, AWS Open Data). retoc downloads the Oodle compression library on first use. No accounts, no
 telemetry. It writes to `%LOCALAPPDATA%\SkiEO Map Creator` (macOS: `~/Library/Application Support/SkiEO Map

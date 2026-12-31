@@ -85,6 +85,18 @@ class Settings:
         atomic_write(SETTINGS, json.dumps(self.data, indent=1).encode('utf-8'))
 
 
+def retry(fn, *args):
+    """a rename that an antivirus, the search indexer or a mod manager may block for a moment, right after a file was
+    written"""
+    for i in range(25):
+        try:
+            return fn(*args)
+        except PermissionError:
+            if i == 24:
+                raise
+            time.sleep(0.2)
+
+
 def atomic_write(path, data):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -92,7 +104,7 @@ def atomic_write(path, data):
     try:
         with os.fdopen(fd, 'wb') as f:
             f.write(data)
-        os.replace(tmp, path)
+        retry(os.replace, tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)

@@ -170,21 +170,23 @@ def _complete(raw):
     return raw
 
 
-def fetch(lat, lon, size_m, cancel=net.NEVER, progress=lambda f, t: None):
-    """raw Overpass JSON (bytes) for the map square, cached CACHE_DAYS days"""
+def fetch(lat, lon, size_m, cancel=net.NEVER, progress=lambda f, t: None, query=QUERY, what='trails and lifts', tag='',
+          timeout=150):
+    """raw Overpass JSON (bytes) of a query for the map square, cached CACHE_DAYS days (tag: in the file's name, one per
+    query)"""
     s, w, n, e = _bbox(lat, lon, size_m)
-    f = CACHE / ('%.5f_%.5f_%.5f_%.5f.json' % (s, w, n, e))
+    f = CACHE / ('%s%.5f_%.5f_%.5f_%.5f.json' % (tag, s, w, n, e))
     if f.is_file() and time.time() - f.stat().st_mtime < CACHE_DAYS * 86400:
         try:
             return _complete(f.read_bytes())
         except (OSError, ValueError):
             pass
-    q = urllib.parse.quote(QUERY.format(s=s, w=w, n=n, e=e))
+    q = urllib.parse.quote(query.format(s=s, w=w, n=n, e=e))
     last = None
     for i, url in enumerate(OVERPASS):
-        progress(0.1 + 0.2 * i, 'Downloading the trails and lifts from OpenStreetMap...')
+        progress(0.1 + 0.2 * i, 'Downloading the %s from OpenStreetMap...' % what)
         try:
-            raw = _complete(net.get(url + '?data=' + q, timeout=150, retries=1, cancel=cancel, per_host=1,
+            raw = _complete(net.get(url + '?data=' + q, timeout=timeout, retries=1, cancel=cancel, per_host=1,
                                     accept='application/json'))
             paths.atomic_write(f, raw)
             return raw

@@ -39,6 +39,19 @@ else:
     assert len(ctx.get_ca_certs()) == 2, ctx.get_ca_certs()
 
 
+# ---- downloads trust Mozilla's roots besides the system's: GitHub's and OpenStreetMap's (Let's Encrypt) may be missing
+# from the Windows store
+for name in ('ISRG Root X1', 'ISRG Root X2'):
+    assert any((('commonName', name),) in c['subject'] for c in net._ssl.get_ca_certs()), name
+real_opener, used = U.urllib.request.build_opener, []
+U.urllib.request.build_opener = lambda *h: used.extend(h) or types.SimpleNamespace(open=lambda *a, **k: None)
+try:
+    U._open(DL + U.EXE, 1)
+finally:
+    U.urllib.request.build_opener = real_opener
+assert any(getattr(h, '_context', None) is net._ssl for h in used), used
+
+
 # ---- the release as GitHub's API describes it
 def api(tag='v9.9.9', **kw):
     r = dict(tag_name=tag, draft=False, prerelease=False, html_url='https://github.com/x/y/releases/tag/' + tag,
@@ -219,7 +232,7 @@ try:
     finally:
         os.replace = real_replace
     assert exe.read_bytes() == b'MZ new', 'the running exe is back under its name'
-    assert sum(Path(a) == new for a, _ in calls) == 15, 'a short lock is waited out'
+    assert sum(Path(a) == new for a, _ in calls) == 25, 'a short lock is waited out'
     calls.clear()
     tries = iter([PermissionError('busy a moment')])
 

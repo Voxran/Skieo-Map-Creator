@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import canopy, gamedata, net, resort, startsave, trees
+from . import canopy, gamedata, glaciers, net, resort, startsave, trees
 from .engine import collision_write as cw
 from .engine import component_bounds as cb
 from .engine import frame as FR
@@ -67,8 +67,9 @@ ENTRY_FORMAT = 5                                 # 4 (1.10): the entry may name 
 #  11 (1.8.2): forests within the game's budget of tree instances (big maps ran at half the frame rate)
 #  12 (1.10.0): made from the Map Creator's own template, not a copy of a game map; no starting save (as the game's maps)
 #  13 (1.12.0): the template of the game's December 2026 update (CL9596: glaciers, no snow shells)
-RECIPE = 13
-RECIPE_OSM = 18                                   # with the real trails and lifts: 9 (1.6.1) without the glades,
+#  14 (1.14.0): the real glaciers
+RECIPE = 14
+RECIPE_OSM = 19                                   # with the real trails and lifts: 9 (1.6.1) without the glades,
                                                   # 10 (1.6.2) a run drawn twice in OSM built once, 11 (1.7.2) the
                                                   # forest round the resort follows the real tree cover, 12 (1.7.3)
                                                   # trail curves follow bends (no folded loops), 13 (1.8.0) the new
@@ -77,16 +78,16 @@ RECIPE_OSM = 18                                   # with the real trails and lif
                                                   # tree budget, 16 (1.10.0) the template, a starting save of its own,
                                                   # 17 (1.12.0) the template of the game's CL9596, 18 (1.13.0) the
                                                   # game's surface lifts (T-bars, platters, rope tows and carpets were
-                                                  # chairs), lifts open 9:00-16:00 like the game's new ones
+                                                  # chairs), lifts open 9:00-16:00 like the game's new ones,
+                                                  # 19 (1.14.0) the real glaciers
 BUILD_LOCK = threading.Lock()                     # frame.py holds the map frame globally: one build at a time
 
 
 def recipe(spec, stats=None):
-    """the recipe a map is built to; an OSM map built without the satellite tree check (download failed) gets one less,
-    so it shows "Rebuild recommended" """
-    if not spec.get('osm'):
-        return RECIPE
-    return RECIPE_OSM - (1 if stats and stats.get('tree_check') is False else 0)
+    """the recipe a map is built to; one built without its glaciers or an OSM map without the satellite tree check
+    (download failed) gets one less, so it shows "Rebuild recommended" """
+    failed = stats and (stats.get('tree_check') is False or stats.get('glaciers') is False)
+    return (RECIPE_OSM if spec.get('osm') else RECIPE) - (1 if failed else 0)
 
 
 class BuildError(Exception):
@@ -242,38 +243,58 @@ def preview_pose(fr):
     return (-h / math.sqrt(2), -h / math.sqrt(2), zc + d * math.sin(math.radians(20.0))), d
 
 
-def patch_environment(umap, uexp, peak_m, base_m, camera=None):
-    """real peak / base elevation into the LevelEnvironmentSettings export (the game's elevation readout, lapse rate)
-    and, given, the preview camera's location (3 doubles after BakedObstacleData)"""
+def environment(umap):
+    """(export index, offset in the uexp, size) of the LevelEnvironmentSettings"""
     f, names, _, _ = lh.parse(umap)
     eo, ec = f['exports_offset'][1], f['exports_count'][1]
     nxt = f['cell_imports_offset'][1] if f['cell_imports_offset'][1] > 0 else f['depends_offset'][1]
     st = (nxt - eo) // ec
-    out = bytearray(uexp)
-    hits = 0
+    hits = []
     for i in range(ec):
         p = eo + i * st
         ni, nn = struct.unpack_from('<ii', umap, p + 16)
         if names[ni] == 'LevelEnvironmentSettings' and nn:
             sz, so = struct.unpack_from('<qq', umap, p + 28)
-            o = so - len(umap) + 2              # +2: the property header's glacier fragment (game CL9596)
-            old = struct.unpack_from('<2f', out, o + 20)
-            if not (50 < old[0] < 9000 and -500 < old[1] < old[0]):
-                raise ValueError('environment settings layout changed (%r)' % (old,))
-            struct.pack_into('<2f', out, o + 20, peak_m, base_m)
-            cam = struct.unpack_from('<3d', out, o + 32)
-            if not (cam[0] == cam[1] < 0 < cam[2]):
-                raise ValueError('environment settings layout changed (preview camera %r)' % (cam,))
-            if camera:
-                struct.pack_into('<3d', out, o + 32, *camera)
-            hits += 1
-    if hits != 1:
-        raise ValueError('expected one environment settings export, found %d' % hits)
+            hits.append((i, so - len(umap), sz))
+    if len(hits) != 1:
+        raise ValueError('expected one environment settings export, found %d' % len(hits))
+    return hits[0]
+
+
+def patch_environment(umap, uexp, peak_m, base_m, camera=None):
+    """real peak / base elevation into the LevelEnvironmentSettings export (the game's elevation readout, lapse rate)
+    and, given, the preview camera's location (3 doubles after BakedObstacleData)"""
+    out = bytearray(uexp)
+    o = environment(umap)[1] + 2                # +2: the property header's glacier fragment (game CL9596)
+    old = struct.unpack_from('<2f', out, o + 20)
+    if not (50 < old[0] < 9000 and -500 < old[1] < old[0]):
+        raise ValueError('environment settings layout changed (%r)' % (old,))
+    struct.pack_into('<2f', out, o + 20, peak_m, base_m)
+    cam = struct.unpack_from('<3d', out, o + 32)
+    if not (cam[0] == cam[1] < 0 < cam[2]):
+        raise ValueError('environment settings layout changed (preview camera %r)' % (cam,))
+    if camera:
+        struct.pack_into('<3d', out, o + 32, *camera)
     return bytes(out)
 
 
-def terrain_files(H, fr, gd, names, biome, peak_m, base_m, cancel, progress):
-    """(umap, uexp, ubulk) of the template with this terrain"""
+NO_ICE, ICE = bytes.fromhex('00060404'), bytes.fromhex('00060208')
+
+
+def patch_glaciers(umap, uexp, ice):
+    """(umap, uexp) with the ice mask (glaciers.mask) in the environment settings, as the game's own maps have it: its
+    BakedGlacierMask and BakedGlacierMaskSize, which the template leaves out (the property header's second fragment then
+    skips two properties, not four, and has four values, not two), after the header (10) and three references (12)"""
+    i, o, size = environment(umap)
+    if uexp[o:o + 4] != NO_ICE:
+        raise ValueError('environment settings layout changed (header %s)' % uexp[o:o + 10].hex())
+    data = struct.pack('<i', ice.size) + ice.tobytes() + struct.pack('<2i', *ice.shape[::-1])
+    return (lh.set_export_size(umap, size + len(data), i),
+            uexp[:o] + ICE + uexp[o + 4:o + 22] + data + uexp[o + 22:])
+
+
+def terrain_files(H, fr, gd, names, biome, peak_m, base_m, ice, cancel, progress):
+    """(umap, uexp, ubulk) of the template with this terrain (and ice mask, or None)"""
     ub = gd['ubulk']
     out = bytearray(ub)
     layout = gd['layout']
@@ -311,6 +332,8 @@ def terrain_files(H, fr, gd, names, biome, peak_m, base_m, cancel, progress):
     ue = mf.patch_frame(umap, ue, H)
     ue = patch_environment(umap, ue, peak_m, base_m, preview_pose(fr)[0])
     ue = map_guids(ue, gd['guids'], names.slug)
+    if ice is not None:
+        um, ue = patch_glaciers(um, ue, ice)
     progress(1.0, 'Terrain done')
     return um, ue, bytes(out)
 
@@ -331,16 +354,15 @@ def map_guids(uexp, guids, slug):
 def terrain_material(gd, names):
     """(uasset, uexp) of the map's own terrain material package: the game's compiled M_Terrain instance, out of the
     stock map in the player's game (terrain_material.py), with this Map Creator's material settings"""
-    ua, ue = tmat.extract(gd['stock_umap'], gd['terrain'], names.p_mat, gd['terrain_sets'])
+    ua, ue = tmat.extract(gd['stock_umap'], gd['stock_uexp'], names.p_mat)
     return matp.set_scalars(ua, ue, MATERIAL_OVERRIDES)
 
 
 def material_signature(gd):
-    """what a map's terrain material is made of: the game's compiled instance with its shaders (a game update that
-    touches the terrain's look replaces them: a map made before then keeps the old look until it is rebuilt, and one
-    made before 1.13.1, without the shaders in it, shows dark grey ground and no snow) and this Map Creator's settings
-    for it. Kept in map.json; gamedata keeps the current one"""
-    s = hashlib.sha1(gd['terrain']).hexdigest() + repr(sorted(MATERIAL_OVERRIDES.items()))
+    """what a map's terrain material is made of: the game's compiled instance (it changes when a game update recompiles
+    the game's shaders; a map made before then shows dark grey ground without snow until it is rebuilt) and this Map
+    Creator's settings for it. Kept in map.json; gamedata keeps the current one"""
+    s = tmat.signature(gd['stock_umap'], gd['stock_uexp']) + repr(sorted(MATERIAL_OVERRIDES.items()))
     return hashlib.sha1(s.encode()).hexdigest()[:16]
 
 
@@ -488,6 +510,7 @@ def check_template(umap, uexp):
     if len(cb.component_exports(umap)) < 16 or not cw.collision_exports(umap):
         raise ValueError('landscape component layout changed')
     patch_environment(umap, uexp, 1200.0, 400.0)
+    patch_glaciers(umap, uexp, np.zeros((2, 2), np.uint8))
 
 
 def check_templates(gd):
@@ -510,9 +533,10 @@ def typed(stats):
     return [[k, 'f' if isinstance(v, float) else 'i', v] for k, v in stats.items()]
 
 
-def entry_spec(names, display, biome, stats, start_save=False):
+def entry_spec(names, display, biome, stats, start_save=False, ice=False):
     """start_save: the map has a starting save and New Game starts from it (with the real resort's lifts and trails);
-    without one the map starts empty, like the game's own maps (none of them has one but the tutorial map)"""
+    without one the map starts empty, like the game's own maps (none of them has one but the tutorial map); ice: the map
+    has glaciers, so New Game's Advanced options offer to turn them off"""
     prev = 'DA_MapPreview_' + names.mapn
     spec = {'append': TEMPLATE_KEY,
             'add_names': [names.p_map, names.mapn, names.p_pre, prev] + ([names.p_is, names.is_new] if start_save else []),
@@ -521,9 +545,7 @@ def entry_spec(names, display, biome, stats, start_save=False):
                    + ([['InitialSave', 'initial_save'], ['TutorialInitialSave', 'initial_save']] if start_save
                       else [['TutorialInitialSave', 'remove']]) +
                    [['bIsTutorialMap', 'remove'],
-                    # custom maps are real size only: no tabletop variant for Map size "Diorama" (Advanced options;
-                    # the template's would be Soda Springs')
-                    ['DioramaVariantMap', 'ref', 'None', 'None'], ['DioramaTutorialInitialSave', 'remove'],
+                    ['bHasGlaciers', 'hex', '01'] if ice else ['bHasGlaciers', 'remove'],
                     ['DisplayName', 'text', display], ['BiomeSettings', 'import', 'DA_BiomeSettings_' + biome]]
             + typed(stats)}
     if start_save:
@@ -550,6 +572,13 @@ def _build(spec, dem, game, out_dir, cancel, progress):
     H, fr = heights(dem, spec['size_m'])
     H = fit_edges(H, mf.wall_stations(gd['umap'], gd['uexp']))
     peak_m, base_m = fr.hmin + 65534 * fr.sc, fr.hmin
+    ice = None
+    if spec.get('glaciers'):               # the real glaciers (OpenStreetMap data saved with the map, glaciers.fetch)
+        try:
+            ice = glaciers.mask(json.loads((out_dir / 'glaciers.json').read_bytes()), spec['lat'], spec['lon'], spec['size_m'])
+        except (OSError, ValueError) as ex:
+            log.warning('the map\'s glacier data is unreadable: %s', ex)
+            spec['glaciers'] = False
     pl = clear = avoid = cover = None
     if spec.get('osm'):                    # the real resort's trails and lifts (OpenStreetMap data saved with the map)
         progress(0.01, 'Laying out the real trails and lifts...')
@@ -565,6 +594,8 @@ def _build(spec, dem, game, out_dir, cancel, progress):
         clear = resort.clear_mask(pl, spec['size_m'])
         idx = np.minimum((np.arange(G) * fr.sp / clear[1]).astype(int), clear[0].shape[0] - 1)
         avoid = clear[0][np.ix_(idx, idx)]
+        if ice is not None:                # the game lets no building stand on ice
+            avoid = avoid | glaciers.on_ice(ice, *np.meshgrid(np.arange(G) / (G - 1), np.arange(G) / (G - 1)))
         if pl['tree_check']:               # the forest round the resort as it really is (open bowls, glades' trees)
             try:
                 cover = resort.tree_cover(pl, terrain, lambda la, lo: canopy.heights(
@@ -584,7 +615,7 @@ def _build(spec, dem, game, out_dir, cancel, progress):
         H, fr.hmin, fr.sp, fr.sc, spec['biome'], spec['treeline'], spec['valley'], game.species(),
         game.biome_species(spec['biome']), spec['seed'], max_trees=trees.max_trees(km, True),
         tree_slope=float(spec.get('tree_slope', trees.TREE_SLOPE)), treeline_fade=float(spec.get('treeline_fade', 0.0)),
-        clear=clear, cover=cover, lat=spec['lat'], budget=budget)
+        clear=clear, cover=cover, lat=spec['lat'], budget=budget, ice=ice)
     obs_ua, obs_ue = obstacles_assets(gd, recs, table, hdr_tail, fr)
     obs_ua = names.rename(obs_ua, 'obs', '/Game/Generated/DA_BakedObstacles_' + TMAP, names.p_obs)
     cancel.check()
@@ -609,7 +640,7 @@ def _build(spec, dem, game, out_dir, cancel, progress):
         is_ua = names.rename(is_ua, 'is', '/Game/InitialSaves/' + IS_OLD, names.p_is)
         files.update({C + 'InitialSaves/%s.uasset' % names.is_new: is_ua, C + 'InitialSaves/%s.uexp' % names.is_new: is_ue})
 
-    um, ue, ub = terrain_files(H, fr, gd, names, spec['biome'], peak_m, base_m, cancel, stage(0.37, 0.85))
+    um, ue, ub = terrain_files(H, fr, gd, names, spec['biome'], peak_m, base_m, ice, cancel, stage(0.37, 0.85))
     files.update({
         C + 'Maps/Generated/%s.umap' % names.mapn: um, C + 'Maps/Generated/%s.uexp' % names.mapn: ue,
         C + 'Maps/Generated/%s.ubulk' % names.mapn: ub,
@@ -650,12 +681,16 @@ def _build(spec, dem, game, out_dir, cancel, progress):
     stats = dict(Latitude=float(base_lat), Longitude=float(base_lon), SkiableAcres=int(spec['acres']),
                  SnowfallMultiplier=float(spec['snow']), TerrainGeneration=int(spec['tg']),
                  PeakElevationFeet=peak_ft, VerticalDropFeet=vert_ft)
-    log.info('built %s (%s) in %.1f s: peak %d ft, vertical %d ft, %d trees', spec['name'], names.slug, time.time() - t0,
-             peak_ft, vert_ft, len(recs) // trees.STRIDE)
+    # km2 of glacier; None: no glaciers here; False: they couldn't be downloaded
+    ice_km2 = round(glaciers.share(ice) * (spec['size_m'] / 1000.0) ** 2, 2) if ice is not None else \
+        False if spec.get('glaciers') is False else None
+    log.info('built %s (%s) in %.1f s: peak %d ft, vertical %d ft, %d trees, glaciers %s', spec['name'], names.slug,
+             time.time() - t0, peak_ft, vert_ft, len(recs) // trees.STRIDE, ice_km2 and '%.2f km2' % ice_km2)
     progress(1.0, 'Map built')
-    return dict(files=produced, entry=entry_spec(names, spec['name'], spec['biome'], stats, start_save=bool(pl)), preview=img,
+    return dict(files=produced, preview=img,
+                entry=entry_spec(names, spec['name'], spec['biome'], stats, start_save=bool(pl), ice=ice is not None),
                 material=material_signature(gd),
                 stats=dict(peak_ft=peak_ft, vert_ft=vert_ft, base_ft=int(round(base_m * 3.28084)),
-                           trees=len(recs) // trees.STRIDE, species=counts, base_rc=[row, col],
+                           trees=len(recs) // trees.STRIDE, species=counts, base_rc=[row, col], glaciers=ice_km2,
                            lifts=len(pl['lifts']) if pl else 0, trails=len(pl['trails']) if pl else 0,
                            glades=pl['skipped'].get(resort.GLADE, 0) if pl else 0, tree_check=pl['tree_check'] if pl else None))

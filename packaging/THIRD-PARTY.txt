@@ -13,6 +13,7 @@ Software
   retoc downloads the Oodle compression library on first use.
 * pywebview (BSD 3-Clause), pythonnet (MIT, Windows), PyObjC (MIT, macOS), NumPy (BSD 3-Clause), Pillow (MIT-CMU),
   tifffile (BSD 3-Clause), Python (PSF)
+* Mozilla's root certificates (MPL 2.0) -- data/cacert.pem, the file of certifi -- https://github.com/certifi/python-certifi
 * Microsoft Edge WebView2 Runtime (installed on Windows; not included); WebKit (part of macOS)
 
 Fonts (SIL Open Font License 1.1, see web/fonts/*-OFL.txt)

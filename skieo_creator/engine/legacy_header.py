@@ -165,7 +165,8 @@ def edit(b, rename=None, add=None):
 
 
 def set_export_size(b, new_size, export_index=0):
-    """Set serial_size of an export (+28 in the entry) and move bulk_data_start by the same delta."""
+    """Set serial_size of an export (+28 in the entry) and move the exports stored after it and bulk_data_start by the
+    same delta."""
     f, names, _, _ = parse(b)
     n_exp = f['exports_count'][1]
     exp_off = f['exports_offset'][1]
@@ -173,8 +174,12 @@ def set_export_size(b, new_size, export_index=0):
     stride = (nxt - exp_off) // n_exp
     out = bytearray(b)
     p = exp_off + export_index * stride + 28
-    old = struct.unpack_from('<q', out, p)[0]
+    old, start = struct.unpack_from('<qq', out, p)
     struct.pack_into('<q', out, p, new_size)
+    for q in range(exp_off + 36, exp_off + 36 + n_exp * stride, stride):
+        at = struct.unpack_from('<q', out, q)[0]
+        if at > start:
+            struct.pack_into('<q', out, q, at + new_size - old)
     pos, val, _ = f['bulk_data_start']
     struct.pack_into('<q', out, pos, val + (new_size - old))
     return bytes(out)
