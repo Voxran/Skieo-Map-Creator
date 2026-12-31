@@ -20,8 +20,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import (APP_NAME, VERSION, biomes, builder, canopy, dem, gamedata, geo, install, net, oldmods, paths, resort, server,
-               system, trees, update)
+from . import (APP_NAME, VERSION, biomes, builder, canopy, dem, gamedata, geo, glaciers, install, net, oldmods, paths, resort,
+               server, system, trees, update)
 
 log = logging.getLogger(__name__)
 GAME_URL = 'steam://rungameid/' + install.APP_ID
@@ -630,6 +630,9 @@ class Api:
         buf = io.BytesIO()                                  # the heights, kept with the map: Rebuild uses them again,
         np.save(buf, np.asarray(d, np.float32))             # whatever its sources change since (saves stay right)
         paths.atomic_write(out / MAP_DEM, buf.getvalue())
+        c = a + (b - a) * 0.05
+        self._glaciers(job, spec, float(d.max()), out / 'glaciers.json', lambda f, t: job.progress(a + (c - a) * f, t))
+        a = c
         res = builder.build(spec, d, self._gd, out, job.cancel, lambda f, t: job.progress(a + (b - a) * f, t))
         res['preview'].resize((640, 360), Image.LANCZOS).save(out / 'preview.jpg', quality=85)
         pkg_name = re.sub(r'[^A-Za-z0-9 _-]+', '', spec['name']).strip().replace(' ', '_') or slug
@@ -645,6 +648,20 @@ class Api:
                    created=created or datetime.datetime.now().isoformat(timespec='seconds'))
         paths.atomic_write(out / 'map.json', json.dumps(rec, indent=1).encode('utf-8'))
         return rec
+
+    @staticmethod
+    def _glaciers(job, spec, peak_m, f, progress):
+        """the real glaciers of the map's square, downloaded once and kept with the map (a rebuild has the same ice);
+        spec['glaciers']: True, there is data (maybe of no glacier); False, the download failed (the map is built without
+        and shows "Rebuild recommended"); None, all of the map is below the treeline, where there are none"""
+        spec['glaciers'] = None if peak_m < biomes.default_treeline(spec['biome'], spec['lat']) else True
+        if not spec['glaciers'] or f.is_file():
+            return
+        try:
+            paths.atomic_write(f, glaciers.fetch(spec['lat'], spec['lon'], spec['size_m'], job.cancel, progress))
+        except resort.ResortError as ex:
+            log.warning('no glaciers on %s: %s', spec['slug'], ex)
+            spec['glaciers'] = False
 
     def _rebuild(self, job, rec, a, b):
         """the map built again from what it was made of (its heights, the real resort, the same seed: same terrain and
@@ -668,9 +685,9 @@ class Api:
 
     def _material_stale(self, rec):
         """True when the map's terrain material isn't the one a build now would give it (builder.material_signature): a
-        game update recompiled the game's shaders since, and the game draws the map with the shaders it brings along;
-        or it was built before 1.13.1 and has none, and its ground is or will be dark grey without snow (1.12.0 kept no
-        signature). Unknown (False) until the game files are read; maps of an older format need a rebuild anyway"""
+        game update recompiled the game's shaders since, and its ground is dark grey without snow; or it was built with
+        1.13.1, whose copies of the shaders the game crashes on since CL10564; or with 1.12.0, which kept no signature.
+        Unknown (False) until the game files are read; maps of an older format need a rebuild anyway"""
         cur = self._gd.material() if self._gd else None
         if not cur or rec.get('format', 1) not in install.FORMATS:
             return False

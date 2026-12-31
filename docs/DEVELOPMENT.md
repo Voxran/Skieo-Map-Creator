@@ -51,29 +51,28 @@ For players, see the [README](../README.md).
      (`engine/terrain_material.py`: the stock map's name and import tables kept, so the material's data is used as
      it is), with the Map Creator's settings (`engine/material_params.py`). Its compiled shader maps are looked up
      by hash in the game's shader library, so a game update that recompiles the game's shaders (CL9596 -> CL9761,
-     CL9891 -> CL9963, CL10036 -> CL10101) left every map built before it with a material that can't load: the ground
-     shows dark grey and without snow, which the landscape material draws. Since 1.13.1 the material also holds
-     copies of its four shader maps with the shader code in them (`engine/terrain_shaders.py`: SM6 and SM5, low and
-     normal quality, read from the game's shader library with the game data), listed before the game's own: of the
-     shader maps for one platform and quality the engine keeps the last one that loads, so the copies draw the ground
-     only when the game no longer has its own. (Windows only: the macOS game's library and Oodle are other files. If
-     the library can't be read, the material stays as the game has it, and the app tries again at its next start:
-     `sets` in the cache's `info.json` is null then.) The shaders also name the two parameter sets
-     they read (`MPC_Weather`, `MPC_TerrainSurface`) by an id, which the editor changes when a set grows, and the game
-     stops when a material names one that isn't loaded ("Failed to find parameter collection buffer"). So the copies
-     name two sets of the map's own, in the material's package and kept loaded by the material
-     (`ParameterCollectionParameterValues`): the game's, with their default values and an id made of their contents. A
-     map drawn with its copies has its snow, but not the ground overlays the game turns on in its own set (contour
-     lines, wind exposure, ...), until it is rebuilt. `builder.material_signature` (the material's
-     hash and the settings) goes into the game data cache and each map's `map.json` (`material`); a map whose material
-     isn't the game's of now is rebuilt by `api.refresh_maps`, which the page starts when the game files are read
-     and when the game is closed (installed maps) or by Install (the others). To see a map as it is after such an
-     update without waiting for one, change the last 8 bytes (the hash) of the material's last four shader maps
-     before packaging.
+     CL9891 -> CL9963, CL10036 -> CL10101, CL10231 -> CL10564) leaves every map built before it with a material that
+     can't load: the ground shows dark grey and without snow, which the landscape material draws.
+     `builder.material_signature` (the stock material's hash and the settings) goes into the game data cache and each
+     map's `map.json` (`material`); a map whose material isn't the game's of now is rebuilt by `api.refresh_maps`, which
+     the page starts when the game files are read and when the game is closed (installed maps) or by Install (the
+     others). To see a map as it is after such an update without waiting for one, change the last 8 bytes (the hash) of
+     the material's shader maps before packaging. **No copies of the shaders in the map:** 1.13.1 put them there, so
+     that a map would keep its ground and snow, and CL10564 crashed on every such map. The update had changed the
+     layout of the engine's `Scene` uniform buffer; compiled shaders name the layout they were made for by a hash, the
+     engine binds nothing for one it doesn't know, and the first draw reads a null pointer. Nothing in the map can
+     prevent that, and a dark ground is better than a crash.
    - **Everything else:** the height texture, the map preview (with the map's terrain generation), the preview camera
      (`builder.preview_pose`: where the game's own maps put theirs), and the map list entry. Every renamed string
      keeps its length. A map starts empty, like the game's own maps (none of them has a starting save but the
      tutorial map).
+   - **Glaciers** (`glaciers.py`): the OpenStreetMap `natural=glacier` areas of the square (no rock glaciers), asked for
+     once and kept with the map (`glaciers.json`; not asked for when all of the map is below the biome's treeline), as the
+     mask the game's own maps carry: 1024 x 1024 bytes over the landscape, row 0 = north, 255 on ice. It goes into the
+     environment settings (`builder.patch_glaciers`: `BakedGlacierMask`, `BakedGlacierMaskSize`), and `bHasGlaciers` in
+     the map list entry gives New Game its Glaciers option. Checked against the game's masks of Whistler, Zermatt,
+     Soelden and St. Moritz (CL10564): the same glaciers, the three larger ones within 3 % of their area. New Game
+     applies that option to a map's own starting save as well, whatever version the save says it is.
    - **Real trails and lifts** (optional, `resort.py`): the ski area's OpenStreetMap lifts and pistes become the
      game's own lift and trail records in a starting save written from scratch (`startsave.py`: the ticket office
      on the base area, its hub, the trail map's bounds; read and written with `engine/gvas_tree.py`, record layouts
@@ -89,7 +88,9 @@ For players, see the [README](../README.md).
      version 51.38, and the game's own upgrade step to 51.103 gives every trail 7:00-16:00 (21:00 with night skiing),
      as in its tutorial save, overwriting any hours written. Neither has season fields, so both run all year.
 4. **Pack and install**: retoc `to-zen` packs a `ZZZ_MC_<name>_P` pak. `install.py` adds the map to the game's
-   map list (`ZZZ_Registry_P`) and copies it into `Content/Paks/~mods`. The game (since CL9750) offers to turn off a
+   map list (`ZZZ_Registry_P`) and copies it into `Content/Paks/~mods`. An entry's fields are in
+   `engine/levelentry.py` (`FIELDS`, 32 since CL10564): after an update that changes them `tests/test_map_list.py` fails
+   and the app says so; the new order and types are in the exe's property table for `LevelDefinition`. The game (since CL9750) offers to turn off a
    `~mods` file that stopped it and renames it `<name>.disabled`: install, removal and the map list rebuild delete
    such leftovers of their own files. The game's Mods screen (Steam Workshop, since CL9944) lists our files under
    "Installed by another mod manager"; a Workshop mod can't replace `/Game` assets and has no category for maps.
@@ -230,9 +231,9 @@ python packaging/make_save_template.py <a .sav with a ticket office> <out>\SkiRe
 | Path | What |
 |---|---|
 | `skieo_creator/` | app: `main.py` (window), `api.py` (calls from the page), `system.py` (Windows / macOS differences), `builder.py`, `trees.py`, `dem.py` and `dem_sources.py` (elevation), `crs.py` (map projections), `cog.py` (GeoTIFFs over range requests), `install.py`, `oldmods.py`, `update.py` ... |
-| `skieo_creator/engine/` | writers for the cooked map data (heightmaps, providers, bounds, collision, frame, headers, materials), the terrain material package (`terrain_material.py`) with its shaders (`terrain_shaders.py`), the check of the game's map layout (`stockcheck.py`) |
+| `skieo_creator/engine/` | writers for the cooked map data (heightmaps, providers, bounds, collision, frame, headers, materials), the terrain material package (`terrain_material.py`), the check of the game's map layout (`stockcheck.py`) |
 | `web/` | the UI (HTML / CSS / JS) and vendored Leaflet + three.js |
-| `data/` | `map_template.zip`, the map template (see above); `save_template.bin` and `resort_templates.bin`, blank save records (from `packaging/make_save_template.py` and `make_resort_templates.py`); the tree meshes, patterns and forest statistics |
+| `data/` | `map_template.zip`, the map template (see above); `save_template.bin` and `resort_templates.bin`, blank save records (from `packaging/make_save_template.py` and `make_resort_templates.py`); `cacert.pem`, Mozilla's root certificates (certifi's file, `net._tls`); the tree meshes, patterns and forest statistics |
 | `tools/` | retoc.exe (MIT, https://github.com/trumank/retoc) and its license, both shipped in the exe; retoc, the macOS build, shipped in the macOS app. Nothing else goes here: `verify_exe.py` fails the release build on any file in `tools/`, `web/` or `data/` the exe doesn't ship (but `tools/retoc`) |
 | `packaging/` | PyInstaller spec, build script, icon, version info, credits (`THIRD-PARTY.txt`), `verify_exe.py`; developer scripts the exe doesn't ship, such as `make_tree_patterns.py` and `make_tree_meshes.py` |
 | `docs/` | this file and the README's screenshots |
@@ -244,10 +245,11 @@ python packaging/make_save_template.py <a .sav with a ticket office> <out>\SkiRe
 | `tests/dem_live.py` | live check of each elevation source on a real ski area against Mapterhorn and Terrain Tiles: coverage, offset, and the shift that lines them up (0, 0 when in place); downloads data |
 | `tests/test_update.py` | self-check of the self-update (release lookup, checksums, swapping the exe) without the network |
 | `tests/test_install.py` | self-check of the map list entries (never a tutorial map, the rebuild after an update, maps of an older format refused and left out) |
+| `tests/test_map_list.py` | self-check of the map list entries against the player's own game: every entry of its list is read and written back unchanged, and two maps are added (the second part is skipped without the game) |
+| `tests/test_glaciers.py` | self-check of the glaciers: the ice mask from made-up OpenStreetMap data, its place in the map template, no trees on it |
 | `tests/test_map_package.py` | self-check that a map package holds only a map, with stand-in containers made from the game's files (skipped without the game) |
 | `tests/test_oldmods.py` | self-check of taking out what the old Mod Library installed, in stand-in game folders |
-| `tests/test_terrain_shaders.py` | self-check of the shader copies and parameter sets in a map's terrain material, on a made-up shader library |
-| `tests/test_map_material.py` | self-check of a map's terrain material package made from the player's game: its shader copies, parameter sets and the references to them (skipped without the game) |
+| `tests/test_map_material.py` | self-check of a map's terrain material package made from the player's game: the game's own, with nothing but the settings added (skipped without the game) |
 | `tests/test_main.py` | self-check of the empty-window guards (a second try, then a message, with a stand-in window; a browser profile that is still held) |
 | `.github/workflows/release.yml` | builds, checks, hashes and attests the exe and the macOS app, attaches them to each release and scans the exe with Microsoft Defender |
 

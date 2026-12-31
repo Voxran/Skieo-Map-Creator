@@ -12,7 +12,7 @@ import struct
 
 import numpy as np
 
-from . import biomes, ecology, paths
+from . import biomes, ecology, glaciers, paths
 from .engine import legacy_header as lh
 
 log = logging.getLogger(__name__)
@@ -422,12 +422,13 @@ def _thin_odds(x, y, cost, budget, clear):
 
 
 def forest(H, hmin, sp, sc, biome, treeline, valley, species, biome_species, seed, max_trees=DEFAULT_TREES,
-           tree_slope=TREE_SLOPE, treeline_fade=0.0, clear=None, cover=None, lat=45.0, budget=TREE_BUDGET):
+           tree_slope=TREE_SLOPE, treeline_fade=0.0, clear=None, cover=None, lat=45.0, budget=TREE_BUDGET, ice=None):
     """-> (record bytes, table bytes, header tail, {species: count})
     species: {short name: [(size, state, trunk)]}; biome_species: short names;
     max_trees: plant at most this many, evenly; cover: optional share (0..1 per vertex) of the forest density to keep
     (the real tree cover round a resort); lat: the map's latitude (where the sun stands); budget: the most tree
-    instances (trees and canopies) to keep, thinning out round the resort (tree_budget; None: all)"""
+    instances (trees and canopies) to keep, thinning out round the resort (tree_budget; None: all); ice: the glaciers'
+    mask (glaciers.mask), no trees on it"""
     rng = np.random.default_rng(seed)
     spec = biomes.BIOMES[biome]
     hdr_tail = header_tail(spec['look'])
@@ -440,6 +441,9 @@ def forest(H, hmin, sp, sc, biome, treeline, valley, species, biome_species, see
     if cover is not None:
         weight = cover if weight is None else weight * cover
     x, y, z = plant(H, sp, sc, rng, mask, max_trees=max_trees, tree_slope=tree_slope, weight=weight, clear=clear)
+    if ice is not None:
+        off = ~glaciers.on_ice(ice, x / ((G - 1) * sp), y / ((G - 1) * sp))
+        x, y, z = x[off], y[off], z[off]
     m = len(x)
 
     avail = [s for s in biome_species if s in species]

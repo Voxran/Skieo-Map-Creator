@@ -2,6 +2,26 @@
 
 Maps made with an older version show **Rebuild recommended** in My Maps: one click on Rebuild gives them the fixes.
 
+## v1.14.0
+- **Works with the game's December 30 update (CL10564).** The update gave the game's map list new fields, so maps could
+  not be installed or rebuilt any more, and **Repair map list** failed too ("Something went wrong (AssertionError)").
+  On the New Game map each of your maps now shows the difficulty rating of the nearest of the game's own resorts.
+- **No more crash on your maps after an update.** On this update the game crashes ("Fatal error") when it loads a map
+  built with 1.13.1. Open the Map Creator once with the game closed, before you play on such a map: it rebuilds your
+  installed maps by itself, and your resorts on them stay as they are. The cause was the copy of the game's shaders that
+  1.13.1 put into every map; it is gone. After a future update that replaces the shaders, a map shows dark grey ground
+  without snow until you open the Map Creator, as it did before 1.13.1.
+- **Real glaciers.** Maps now have the glaciers that are really there (from OpenStreetMap), as the game's own maps do:
+  permanent ice you can ski and build lifts on, but no buildings or paths. No trees grow on it. New Game's Advanced
+  options can switch the glaciers off, as on the game's own maps. Your installed maps get theirs with the rebuild above;
+  resorts you already started keep loading without them until you switch them on in the load screen's Options. Maps you
+  haven't installed get theirs when you install them.
+- **"Something went wrong (PermissionError)".** When another program, such as an antivirus or a mod manager, had a file in
+  the game's mods folder open at that moment, installing a map stopped halfway. The Map Creator now waits for it a few
+  seconds, and if the file stays blocked it says which one and what to do.
+- **"CERTIFICATE_VERIFY_FAILED".** On some PCs Windows had not yet fetched the certificate that GitHub and OpenStreetMap
+  use, so the check for updates and the real trails and lifts failed. The Map Creator now brings it along.
+
 ## v1.13.1
 - **Your maps keep their ground and snow through game updates.** The game's update of December 20 (CL10101) replaced the
   terrain's shaders again, minutes after 1.13.0 came out, and every map built before it turned dark grey until the Map

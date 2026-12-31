@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import VERSION, system
+from . import VERSION, paths, system
 
 log = logging.getLogger(__name__)
 USER_AGENT = 'SkiEO-Map-Creator/%s (community mod tool for the game Ski-E-O!; %s)' % (VERSION, system.NAME)
@@ -90,11 +90,14 @@ def keychain_roots(ctx):
 def _tls():
     """certificate checks against the system's roots: Python reads the Windows store itself, but the macOS app has no
     root certificates of its own (python.org's OpenSSL looks for a cert.pem inside its Python.framework, which a
-    player's Mac doesn't have, and every download would fail), so there they come from the keychains"""
+    player's Mac doesn't have, and every download would fail), so there they come from the keychains. And against
+    Mozilla's (data/cacert.pem, certifi's): Windows fetches a root only once one of its own programs needs it, so on some
+    PCs its store lacks the one GitHub and OpenStreetMap use (CERTIFICATE_VERIFY_FAILED)"""
     ctx = ssl.create_default_context()
     if system.MAC and not ctx.get_ca_certs():
         keychain_roots(ctx)
         log.info('%d root certificates from the keychains', len(ctx.get_ca_certs()))
+    ctx.load_verify_locations(paths.resource('data', 'cacert.pem'))
     return ctx
 
 

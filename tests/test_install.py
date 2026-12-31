@@ -2,8 +2,10 @@
 import json
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from skieo_creator import builder, install  # noqa: E402
@@ -29,7 +31,9 @@ for (lat, lon), want in [((50.96, -118.16), 'InteriorCanada'), ((42.70, 0.93), '
 old = dict(spec, set=[i for i in spec['set'] if i[0] != 'bIsTutorialMap'] + [['bIsTutorialMap', 'hex', '01']])
 fixed = install.custom_entry(old)
 assert [i for i in fixed['set'] if i[0] == 'bIsTutorialMap'] == [['bIsTutorialMap', 'remove']], fixed['set']
-assert ['DioramaVariantMap', 'ref', 'None', 'None'] in fixed['set'] and 'None' in fixed['add_names']
+assert ['DioramaMapPath', 'remove'] in fixed['set'], 'no tabletop version: the copied entry\'s is another resort\'s'
+assert not any(i[0] == 'DioramaVariantMap' for i in install.custom_entry(
+    dict(spec, set=spec['set'] + [['DioramaVariantMap', 'ref', 'None', 'None']]))['set']), 'maps of 1.13 and older'
 assert ['InitialSave', 'initial_save'] in fixed['set'], 'the starting save stays'
 assert install.custom_entry(fixed)['set'].count(['bIsTutorialMap', 'remove']) == 1
 
@@ -57,6 +61,26 @@ with tempfile.TemporaryDirectory() as tmp:
     for e in ('.pak', '.ucas', '.utoc'):
         (g.mods / (install.REGISTRY_PAK + e)).write_bytes(b'list')
     assert not g.registry_stale()
+
+# another program (an antivirus, a mod manager) has the state file open for a moment: the app tries again; one that
+# keeps it gets a message that names the file (Windows: a file open elsewhere can't be replaced)
+if sys.platform == 'win32':
+    with tempfile.TemporaryDirectory() as tmp:
+        g = install.Game(tmp)
+        g.save_state({'maps': {}})
+        held = open(g.state_file)
+        threading.Timer(0.5, held.close).start()
+        g.save_state({'maps': {}, 'n': 1})
+        assert held.closed and g.state()['n'] == 1
+        real_wait, install.paths.time = install.paths.time, SimpleNamespace(sleep=lambda s: None)
+        try:
+            with open(g.state_file):
+                g.rebuild_registry()
+            raise AssertionError('replaced a file that is open')
+        except install.InstallError as e:
+            assert install.STATE_NAME in str(e) and 'mod manager' in str(e), e
+        finally:
+            install.paths.time = real_wait
 
 # the game renames a ~mods file that stopped it to <name>.disabled when the player turns it off: removing (or installing)
 # the map clears those too
@@ -114,8 +138,8 @@ with tempfile.TemporaryDirectory() as tmp:
                                    spec=dict(lat=46.0, lon=7.7, size_m=6000, biome='SwissAlps')))
     assert not v['installed'] and not v['broken'], v
 
-# the terrain material: maps carrying another one than a build now would (the game's shaders were recompiled, or a Map
-# Creator before 1.13.1 put no copies of them in) are "broken" and rebuilt; so are 1.12.0's, which kept no signature
+# the terrain material: maps carrying another one than a build now would (the game's shaders were recompiled, or Map
+# Creator 1.13.1 put copies of them in) are "broken" and rebuilt; so are 1.12.0's, which kept no signature
 with tempfile.TemporaryDirectory() as tmp:
     from types import SimpleNamespace
     from skieo_creator import api

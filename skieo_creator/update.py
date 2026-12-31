@@ -24,6 +24,7 @@ import urllib.request
 from pathlib import Path
 
 from . import APP_NAME, VERSION, net, system
+from .paths import retry
 
 log = logging.getLogger(__name__)
 REPO = 'oofbyte/Skieo-Map-Creator'
@@ -135,7 +136,8 @@ def _check_url(url):
 def _open(url, timeout):
     _check_url(url)
     req = urllib.request.Request(url, headers={'User-Agent': net.USER_AGENT, 'Accept': 'application/octet-stream'})
-    return urllib.request.build_opener(_GitHubOnly).open(req, timeout=timeout)
+    https = urllib.request.HTTPSHandler(context=net._ssl)
+    return urllib.request.build_opener(_GitHubOnly, https).open(req, timeout=timeout)
 
 
 def _why(ex):
@@ -147,17 +149,6 @@ def _unlink(p):
         Path(p).unlink(missing_ok=True)
     except OSError:
         pass
-
-
-def _retry(fn, *args):
-    """a rename that an antivirus or the search indexer may block for a moment, right after a file was written"""
-    for i in range(15):
-        try:
-            return fn(*args)
-        except PermissionError:
-            if i == 14:
-                raise
-            time.sleep(0.2)
 
 
 def download(rel, folder, progress=lambda done, total: None):
@@ -225,13 +216,13 @@ def swap(new, exe):
     else:
         raise UpdateError('could not make room next to %s' % exe.name)
     try:
-        _retry(os.replace, exe, old)
+        retry(os.replace, exe, old)
     except OSError as ex:
         raise UpdateError('could not replace %s (%s)' % (exe.name, _why(ex)))
     try:
-        _retry(os.replace, new, exe)
+        retry(os.replace, new, exe)
     except OSError as ex:
-        _retry(os.replace, old, exe)
+        retry(os.replace, old, exe)
         raise UpdateError('could not put the new version in place (%s)' % _why(ex))
     log.info('updated %s (the old one is %s)', exe, old.name)
     return exe, old
@@ -248,7 +239,7 @@ def start(exe, *args):
 def undo(exe, old, why):
     """the new exe would not start (blocked by an antivirus, say): put the replaced one back -> what to tell the player"""
     try:
-        _retry(os.replace, old, exe)
+        retry(os.replace, old, exe)
         return ('The new version was downloaded, but Windows would not start it (%s), so the previous version is back. '
                 'Start the Map Creator again.' % _why(why))
     except OSError:
